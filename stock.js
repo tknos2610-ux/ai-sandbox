@@ -211,6 +211,7 @@ async function undoLast(id) {
 let locked = false;
 let lastCode = '';
 let lastSeen = 0;
+let resumeAt = 0; // 確認画面でOKを押した後、少し待ってから次を読む
 // カメラ表示の大きさ: 自動なら画面の高さで決める(iPhone SE など低い画面は小さく)
 function applyCamSize() {
   const v = lsGet('camSize') || 'auto';
@@ -354,7 +355,13 @@ async function handleJan(jan, fromCam = false) {
     fail('エラー: ' + (e.message || e));
   } finally {
     // 確認画面を閉じるまでは次を読まない(locked のまま)
-    if (popup && (done || errMsg)) { try { await scanResultPopup(done, errMsg); } catch { /* ignore */ } }
+    if (popup && (done || errMsg)) {
+      try { await scanResultPopup(done, errMsg); } catch { /* ignore */ }
+      // OKを押したら同じJANでも読めるようにする(同じ商品の2個目に対応)。手を動かす時間として0.8秒だけ待つ
+      lastCode = '';
+      resumeAt = Date.now() + 800;
+      if (scanning) toast('次のバーコードを読み取れます');
+    }
     locked = false;
     lastSeen = Date.now();
   }
@@ -492,7 +499,9 @@ function onCode(raw) {
   if (!jan || /^19[12]/.test(jan)) return; // 書籍の2段目バーコード(191/192)は無視
   if (locked) return;
   const now = Date.now();
-  // 同じバーコードは、一度カメラから外れて1.5秒たつまで再記録しない
+  if (now < resumeAt) return;
+  // 同じバーコードは、一度カメラから外れて1.5秒たつまで再記録しない(確認画面を使わない連続読み取りのとき)
+  // 確認画面を使うときはOKを押した時点でリセットするので、同じ商品の2個目もそのまま読める
   if (jan === lastCode && now - lastSeen < 1500) { lastSeen = now; return; }
   lastCode = jan;
   lastSeen = now;
