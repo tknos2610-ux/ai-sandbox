@@ -289,18 +289,20 @@ async function scanResultPopup(m, errMsg) {
         <div class="muted sm">JAN ${esc(m.jan)}</div>
         <div class="muted sm">${esc(locName(m.loc))}の在庫 ${stockOf(m.jan).get(m.loc) || 0} / 全体 ${totalOf(m.jan)}</div>
         ${detailOn() ? moveFieldsHtml(m) : ''}</div>`,
-      buttons: [{ label: detailOn() ? '保存して次へ' : 'OK(次を読む)', value: 'ok', cls: 'primary' }, { label: '取り消し', value: 'undo' }],
+      // OK=記録して次を読む / 取り消し=この記録を取り消して次を読む / 終了=記録してカメラを止める
+      buttons: [{ label: 'OK', value: 'ok', cls: 'primary' }, { label: '取り消し', value: 'undo' }, ...(scanning ? [{ label: '終了', value: 'end' }] : [])],
     });
     if (r.value === 'undo') await undoLast(m.id);
     else if (detailOn()) await saveMoveFields(m.id, r.fields);
     $('#last').scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-  } else {
-    await dialog({
-      title: '記録できませんでした',
-      body: `<div class="okpop err"><div class="mark">!</div><div class="nm">${esc(errMsg)}</div></div>`,
-      buttons: [{ label: 'OK(次を読む)', value: 'ok', cls: 'primary' }],
-    });
+    return r.value;
   }
+  const r = await dialog({
+    title: '記録できませんでした',
+    body: `<div class="okpop err"><div class="mark">!</div><div class="nm">${esc(errMsg)}</div></div>`,
+    buttons: [{ label: 'OK', value: 'ok', cls: 'primary' }, ...(scanning ? [{ label: '終了', value: 'end' }] : [])],
+  });
+  return r.value;
 }
 async function handleJan(jan, fromCam = false) {
   if (locked) return;
@@ -356,11 +358,13 @@ async function handleJan(jan, fromCam = false) {
   } finally {
     // 確認画面を閉じるまでは次を読まない(locked のまま)
     if (popup && (done || errMsg)) {
-      try { await scanResultPopup(done, errMsg); } catch { /* ignore */ }
+      let act = 'ok';
+      try { act = await scanResultPopup(done, errMsg); } catch { /* ignore */ }
       // OKを押したら同じJANでも読めるようにする(同じ商品の2個目に対応)。手を動かす時間として0.8秒だけ待つ
       lastCode = '';
       resumeAt = Date.now() + 800;
-      if (scanning) toast('次のバーコードを読み取れます');
+      if (act === 'end') { if (scanning) stopCam(); toast('カメラを終了しました'); }
+      else if (scanning) toast('次のバーコードを読み取れます');
     }
     locked = false;
     lastSeen = Date.now();
