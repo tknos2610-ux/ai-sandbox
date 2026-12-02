@@ -713,9 +713,11 @@ function renderStock() {
   const v = $('#v-stock');
   if (!v.dataset.built) {
     v.dataset.built = '1';
-    v.innerHTML = `<h2>在庫</h2><input id="sq" type="search" placeholder="商品名・JANで検索"><div class="row"><select id="sloc"></select><label class="chk"><input type="checkbox" id="szero">在庫0も表示</label></div><div id="ssum" class="muted sm"></div><ul id="slist" class="list"></ul>`;
+    v.innerHTML = `<h2>在庫</h2><input id="sq" type="search" placeholder="商品名・JANで検索"><div class="row"><select id="sloc"></select><label class="chk"><input type="checkbox" id="szero">在庫0も表示</label></div><select id="ssort" aria-label="並び順">${[['recent', '並び順: 最近動いた順'], ['inNew', '並び順: 入庫日が新しい順'], ['inOld', '並び順: 入庫日が古い順'], ['jan', '並び順: JANコード順'], ['name', '並び順: 商品名順'], ['qty', '並び順: 在庫数が多い順']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><div id="ssum" class="muted sm"></div><ul id="slist" class="list"></ul>`;
     $('#sq').addEventListener('input', (e) => { state.q = e.target.value; refreshStock(); });
     $('#sloc').addEventListener('change', (e) => { state.stockLoc = e.target.value; refreshStock(); });
+    $('#ssort').value = lsGet('stockSort') || 'recent';
+    $('#ssort').addEventListener('change', (e) => { lsSet('stockSort', e.target.value); refreshStock(); });
     $('#szero').addEventListener('change', (e) => { state.showZero = e.target.checked; refreshStock(); });
     $('#slist').addEventListener('click', (e) => { const li = e.target.closest('[data-jan]'); if (li) showItem(li.dataset.jan); });
   }
@@ -735,7 +737,26 @@ function refreshStock() {
     if (n === 0 && !state.showZero) continue;
     rows.push({ it, n, st });
   }
-  rows.sort((a, b) => (state.lastTs.get(b.it.jan) || 0) - (state.lastTs.get(a.it.jan) || 0));
+  const sort = lsGet('stockSort') || 'recent';
+  // 入庫日 = その商品の最初の入庫(日付を入力していればその日付)。入庫のない商品は最後に並べる
+  const firstIn = new Map();
+  if (sort === 'inNew' || sort === 'inOld') {
+    for (const m of state.moves) {
+      if (m.type !== 'in') continue;
+      const d = m.date || dateOf(m.ts);
+      if (!firstIn.has(m.jan) || d < firstIn.get(m.jan)) firstIn.set(m.jan, d);
+    }
+  }
+  const recent = (r) => state.lastTs.get(r.it.jan) || 0;
+  const cmp = {
+    recent: (a, b) => recent(b) - recent(a),
+    inNew: (a, b) => (firstIn.get(b.it.jan) || '').localeCompare(firstIn.get(a.it.jan) || '') || recent(b) - recent(a),
+    inOld: (a, b) => (firstIn.has(a.it.jan) ? 0 : 1) - (firstIn.has(b.it.jan) ? 0 : 1) || (firstIn.get(a.it.jan) || '').localeCompare(firstIn.get(b.it.jan) || '') || recent(b) - recent(a),
+    jan: (a, b) => a.it.jan.localeCompare(b.it.jan),
+    name: (a, b) => a.it.name.localeCompare(b.it.name, 'ja'),
+    qty: (a, b) => b.n - a.n || recent(b) - recent(a),
+  }[sort] || ((a, b) => recent(b) - recent(a));
+  rows.sort(cmp);
   const kinds = rows.filter((r) => r.n > 0).length;
   const sum = rows.reduce((a, r) => a + r.n, 0);
   $('#ssum').textContent = `${kinds}商品 / 合計 ${sum}点`;
@@ -744,7 +765,7 @@ function refreshStock() {
     const chips = lf === 'all'
       ? [...st].filter(([, q2]) => q2 !== 0).map(([l, q2]) => `<span class="chip">${esc(locName(l))} ${q2}</span>`).join('')
       : '';
-    return `<li class="item" data-jan="${esc(it.jan)}"><div class="grow"><div class="nm">${esc(it.name)}</div><div class="muted sm">JAN ${esc(it.jan)}${it.memo ? ' ・ ' + esc(it.memo) : ''}</div>${chips ? `<div class="chips">${chips}</div>` : ''}</div><div class="qty ${n < 0 ? 'neg' : ''}">${n}</div></li>`;
+    return `<li class="item" data-jan="${esc(it.jan)}"><div class="grow"><div class="nm">${esc(it.name)}</div><div class="muted sm">JAN ${esc(it.jan)}${firstIn.has(it.jan) ? ' ・ 入庫 ' + firstIn.get(it.jan) : ''}${it.memo ? ' ・ ' + esc(it.memo) : ''}</div>${chips ? `<div class="chips">${chips}</div>` : ''}</div><div class="qty ${n < 0 ? 'neg' : ''}">${n}</div></li>`;
   }).join('') + (rows.length > LIMIT ? `<li class="muted">${LIMIT}件まで表示しています。検索で絞り込んでください</li>` : '')
     || '<li class="muted">該当する商品がありません</li>';
 }
