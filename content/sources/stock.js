@@ -277,7 +277,7 @@ async function editMoveDialog(id) {
 
 // カメラで1つ読んだら確認画面を出して止める(設定でオフにできる)
 const scanStopOn = () => lsGet('scanStop') !== '0';
-async function scanResultPopup(m, errMsg) {
+async function scanResultPopup(m, errMsg, isNew = false) {
   if (m) {
     const it = state.items.get(m.jan);
     const r = await dialog({
@@ -286,14 +286,18 @@ async function scanResultPopup(m, errMsg) {
       body: `<div class="okpop ${m.type} ${detailOn() ? 'compact' : ''}"><div class="mark">✓</div>
         <div class="what">${m.type === 'in' ? '入庫' : '出庫'} ×${m.qty}</div>
         <div class="nm">${esc(it?.name || m.jan)}</div>
-        <div class="muted sm">JAN ${esc(m.jan)}</div>
         <div class="muted sm">${esc(locName(m.loc))}の在庫 ${stockOf(m.jan).get(m.loc) || 0} / 全体 ${totalOf(m.jan)}</div>
-        ${detailOn() ? moveFieldsHtml(m) : ''}</div>`,
+        ${isNew && !detailOn() ? `<div class="mvf"><label class="full">商品名(新規登録)<input data-k="name" value="${esc(it?.name || '')}" autocomplete="off"></label></div>` : ''}
+        ${detailOn() ? moveFieldsHtml(m) : ''}
+        <div class="janbig">JAN ${esc(m.jan)}</div></div>`,
       // OK=記録して次を読む / 取り消し=この記録を取り消して次を読む / 終了=記録してカメラを止める
       buttons: [{ label: 'OK', value: 'ok', cls: 'primary' }, { label: '取り消し', value: 'undo' }, ...(scanning ? [{ label: '終了', value: 'end' }] : [])],
     });
-    if (r.value === 'undo') await undoLast(m.id);
-    else if (detailOn()) await saveMoveFields(m.id, r.fields);
+    if (r.value === 'undo') {
+      await undoLast(m.id);
+      if (isNew) { await dbDel('items', m.jan); await reload(); } // 新規登録も取り消す
+    } else if (detailOn()) await saveMoveFields(m.id, r.fields);
+    else if (isNew && r.fields.name && it && r.fields.name !== it.name) { it.name = r.fields.name; await dbPut('items', it); await reload(); }
     $('#last').scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
     return r.value;
   }
@@ -308,7 +312,7 @@ async function handleJan(jan, fromCam = false) {
   if (locked) return;
   locked = true;
   const popup = (fromCam && scanStopOn()) || detailOn(); // 詳細入力がオンなら手入力のときも出す
-  let done = null, errMsg = '';
+  let done = null, errMsg = '', isNew = false;
   const fail = (msg) => { beep('err'); if (popup) errMsg = msg; else toast(msg, true); };
   try {
     let it = state.items.get(jan);
@@ -316,6 +320,14 @@ async function handleJan(jan, fromCam = false) {
       if (!it) {
         let kx = null;
         if (kxOn()) { toast('買取Xで商品名を検索中…'); kx = await kxGet(jan, { timeout: 6000 }).catch(() => null); $('#toast').classList.remove('show'); }
+        if (popup) {
+          // 確認画面で止めるときは登録ボタンを挟まず、そのまま登録して入庫する(商品名は確認画面で直せる)
+          it = { jan, name: kx?.name || `JAN ${jan}`, memo: '', created: Date.now() };
+          if (kx) it.kx = kx;
+          await dbPut('items', it);
+          await reload();
+          isNew = true;
+        } else {
         const r = await dialog({
           title: '新しい商品',
           body: `<div class="muted">JAN ${esc(jan)}</div><label>商品名<input data-k="name" placeholder="商品名(空でも可)" autocomplete="off" value="${esc(kx?.name || '')}"></label>` +
@@ -327,6 +339,7 @@ async function handleJan(jan, fromCam = false) {
         if (kx) it.kx = kx;
         await dbPut('items', it);
         await reload();
+        }
       }
       done = await record('in', jan, state.locId, state.qty);
     } else {
@@ -359,7 +372,7 @@ async function handleJan(jan, fromCam = false) {
     // 確認画面を閉じるまでは次を読まない(locked のまま)
     if (popup && (done || errMsg)) {
       let act = 'ok';
-      try { act = await scanResultPopup(done, errMsg); } catch { /* ignore */ }
+      try { act = await scanResultPopup(done, errMsg, isNew); } catch { /* ignore */ }
       // OKを押したら同じJANでも読めるようにする(同じ商品の2個目に対応)。手を動かす時間として0.8秒だけ待つ
       lastCode = '';
       resumeAt = Date.now() + 800;
