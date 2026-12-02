@@ -399,6 +399,12 @@ const SHOP_SEARCH = [
   ['PANDA買取', 'https://panda-kaitori.co.jp/?cpro=&s={JAN}'],
   ['買取エノキング', 'https://newenoking-kaitori.com/products?q={JAN}'],
 ];
+// 既定の買取屋(設定で変更。初期値は買取X)のJAN検索URL
+function defShopUrl(jan) {
+  const sel = lsGet('defShop') || SHOP_SEARCH[0][0];
+  const [, u] = SHOP_SEARCH.find(([n]) => n === sel) || SHOP_SEARCH[0];
+  return u.replace('{JAN}', encodeURIComponent(jan));
+}
 async function shopSearchDialog(jan) {
   const it = state.items.get(jan);
   const body = `<div class="muted sm">JAN ${esc(jan)} を各店のサイトで検索します(ブラウザで開きます)</div>
@@ -719,7 +725,7 @@ function renderStock() {
     $('#ssort').value = lsGet('stockSort') || 'recent';
     $('#ssort').addEventListener('change', (e) => { lsSet('stockSort', e.target.value); refreshStock(); });
     $('#szero').addEventListener('change', (e) => { state.showZero = e.target.checked; refreshStock(); });
-    $('#slist').addEventListener('click', (e) => { const li = e.target.closest('[data-jan]'); if (li) showItem(li.dataset.jan); });
+    $('#slist').addEventListener('click', (e) => { if (e.target.closest('a.infoi')) return; const li = e.target.closest('[data-jan]'); if (li) showItem(li.dataset.jan); });
   }
   $('#sloc').innerHTML = '<option value="all">すべての倉庫</option>' + state.locs.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('');
   if (state.stockLoc !== 'all' && !state.locs.some((l) => String(l.id) === state.stockLoc)) state.stockLoc = 'all';
@@ -765,7 +771,7 @@ function refreshStock() {
     const chips = lf === 'all'
       ? [...st].filter(([, q2]) => q2 !== 0).map(([l, q2]) => `<span class="chip">${esc(locName(l))} ${q2}</span>`).join('')
       : '';
-    return `<li class="item" data-jan="${esc(it.jan)}"><div class="grow"><div class="nm">${esc(it.name)}</div><div class="muted sm">JAN ${esc(it.jan)}${firstIn.has(it.jan) ? ' ・ 入庫 ' + firstIn.get(it.jan) : ''}${it.memo ? ' ・ ' + esc(it.memo) : ''}</div>${chips ? `<div class="chips">${chips}</div>` : ''}</div><div class="qty ${n < 0 ? 'neg' : ''}">${n}</div></li>`;
+    return `<li class="item" data-jan="${esc(it.jan)}"><div class="grow"><div class="nm">${esc(it.name)}</div><div class="muted sm">JAN ${esc(it.jan)} <a class="infoi" href="${esc(defShopUrl(it.jan))}" target="_blank" rel="noopener" aria-label="買取価格を見る(既定の買取屋)">ⓘ</a>${firstIn.has(it.jan) ? ' ・ 入庫 ' + firstIn.get(it.jan) : ''}${it.memo ? ' ・ ' + esc(it.memo) : ''}</div>${chips ? `<div class="chips">${chips}</div>` : ''}</div><div class="qty ${n < 0 ? 'neg' : ''}">${n}</div></li>`;
   }).join('') + (rows.length > LIMIT ? `<li class="muted">${LIMIT}件まで表示しています。検索で絞り込んでください</li>` : '')
     || '<li class="muted">該当する商品がありません</li>';
 }
@@ -909,6 +915,7 @@ function renderSettings() {
     <div class="set"><h4>動作</h4>
       <label class="chk"><input type="checkbox" data-opt="allowNeg" ${lsGet('allowNeg') === '1' ? 'checked' : ''}>在庫0でも出庫を許可する(マイナス在庫)</label>
       <label class="chk"><input type="checkbox" data-opt="detail" ${detailOn() ? 'checked' : ''}>入出庫のときに詳細(日付・商品名・購入価格・ポイント・買取価格)を入力する</label>
+      <label>ⓘアイコンで開く買取屋(在庫のJANの横)<select data-opt="defShop">${SHOP_SEARCH.map(([n]) => `<option value="${esc(n)}" ${(lsGet('defShop') || SHOP_SEARCH[0][0]) === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <label>カメラ表示の大きさ<select data-opt="camSize">${[['auto', '自動(画面の高さに合わせる)'], ['s', '小'], ['m', '中'], ['l', '大']].map(([v, l]) => `<option value="${v}" ${(lsGet('camSize') || 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="chk"><input type="checkbox" data-opt="scanStop" ${scanStopOn() ? 'checked' : ''}>カメラで1つ読んだら確認画面で止める(OKで次へ)</label>
       <label class="chk"><input type="checkbox" data-opt="sound" ${lsGet('sound') !== '0' ? 'checked' : ''}>読み取り音を鳴らす</label>
@@ -1147,6 +1154,7 @@ function bind() {
     if (o === 'kxOn') lsSet('kxOn', e.target.checked ? '1' : '0');
     if (o === 'scanStop') lsSet('scanStop', e.target.checked ? '1' : '0');
     if (o === 'detail') lsSet('detail', e.target.checked ? '1' : '0');
+    if (o === 'defShop') lsSet('defShop', e.target.value);
     if (o === 'camSize') { lsSet('camSize', e.target.value); applyCamSize(); }
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopCam(); });
