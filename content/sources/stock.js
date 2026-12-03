@@ -343,7 +343,33 @@ async function handleJan(jan, fromCam = false) {
       }
       done = await record('in', jan, state.locId, state.qty);
     } else {
-      if (!it) { fail(`未登録のJANです(${jan})`); return; }
+      // 在庫がないとき(確認画面モード): その旨を表示し、「同日入庫して出庫」で記録もできる
+      const noStock = async (msg) => {
+        if (!popup) { fail(msg); return; }
+        beep('err');
+        const r = await dialog({
+          title: '在庫がありません',
+          body: `<div class="okpop err"><div class="mark">!</div><div class="nm">${esc(msg)}</div><div class="muted sm">「同日入庫して出庫」を押すと、今日入庫したものとして、入庫と出庫を両方記録します。</div><div class="janbig">JAN ${esc(jan)} ${infoLink(jan)}</div></div>`,
+          noFocus: true,
+          buttons: [{ label: '同日入庫して出庫', value: 'force', cls: 'primary' }, { label: '閉じる', value: 'ok' }, ...(scanning ? [{ label: '終了', value: 'end' }] : [])],
+        });
+        if (r.value === 'force') {
+          if (!state.items.get(jan)) {
+            const kx = kxOn() ? await kxGet(jan, { timeout: 4000 }).catch(() => null) : null;
+            const ni = { jan, name: kx?.name || `JAN ${jan}`, memo: '', created: Date.now() };
+            if (kx) ni.kx = kx;
+            await dbPut('items', ni);
+            await reload();
+          }
+          await record('in', jan, state.locId, state.qty);
+          done = await record('out', jan, state.locId, state.qty);
+        } else if (r.value === 'end') {
+          if (scanning) stopCam();
+          toast('カメラを終了しました');
+        }
+        lastCode = ''; resumeAt = Date.now() + 800;
+      };
+      if (!it) { await noStock(`未登録のJANです(在庫なし)`); return; }
       const st = stockOf(jan);
       const need = state.qty;
       const here = st.get(state.locId) || 0;
@@ -363,7 +389,7 @@ async function handleJan(jan, fromCam = false) {
       }
       if (lsGet('allowNeg') === '1') { done = await record('out', jan, state.locId, need); return; }
       const max = Math.max(0, ...st.values());
-      fail(max > 0 ? `在庫不足です(${it.name}: 最大${max})` : `${it.name} は在庫がありません`);
+      await noStock(max > 0 ? `在庫不足です(${it.name}: 最大${max})` : `${it.name} は在庫がありません`);
     }
   } catch (e) {
     console.error(e);
