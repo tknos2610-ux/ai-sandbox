@@ -184,7 +184,7 @@ function showLast(m) {
   box.hidden = false;
   box.className = 'card ' + m.type;
   box.innerHTML = `<div class="l1"><b>${m.type === 'in' ? '入庫' : '出庫'}</b> ${esc(it?.name)} <span>×${m.qty}</span></div>
-    <div class="l2">${esc(locName(m.loc))}の在庫 ${stockOf(m.jan).get(m.loc) || 0} / 全体 ${totalOf(m.jan)}</div>
+    <div class="l2">JAN ${esc(m.jan)} ${infoLink(m.jan)} ・ ${esc(locName(m.loc))}の在庫 ${stockOf(m.jan).get(m.loc) || 0} / 全体 ${totalOf(m.jan)}</div>
     ${moveDetailText(m) ? `<div class="l2">${esc(moveDetailText(m))}</div>` : ''}
     <div id="kxLine" class="kxline" data-jan="${esc(m.jan)}" hidden></div>
     <button type="button" data-undo="${m.id}">取り消し</button> <button type="button" data-edit="${m.id}">詳細を入力</button> <button type="button" data-shop="${esc(m.jan)}">店のサイトで検索</button>`;
@@ -268,7 +268,7 @@ async function editMoveDialog(id) {
     const it = state.items.get(m.jan);
     const r = await dialog({
       title: `${m.type === 'in' ? '入庫' : '出庫'}の詳細`,
-      body: `<div class="muted sm">${esc(it?.name || m.jan)} ・ JAN ${esc(m.jan)} ・ ${esc(locName(m.loc))} ×${m.qty}</div>${moveFieldsHtml(m)}`,
+      body: `<div class="muted sm">${esc(it?.name || m.jan)} ・ JAN ${esc(m.jan)} ${infoLink(m.jan)} ・ ${esc(locName(m.loc))} ×${m.qty}</div>${moveFieldsHtml(m)}`,
       buttons: [{ label: '保存', value: 'ok', cls: 'primary' }, { label: 'キャンセル', value: null }],
     });
     if (r.value === 'ok') { await saveMoveFields(id, r.fields); toast('保存しました'); }
@@ -289,7 +289,7 @@ async function scanResultPopup(m, errMsg, isNew = false) {
         <div class="muted sm">${esc(locName(m.loc))}の在庫 ${stockOf(m.jan).get(m.loc) || 0} / 全体 ${totalOf(m.jan)}</div>
         ${isNew && !detailOn() ? `<div class="mvf"><label class="full">商品名(新規登録)<input data-k="name" value="${esc(it?.name || '')}" autocomplete="off"></label></div>` : ''}
         ${detailOn() ? moveFieldsHtml(m) : ''}
-        <div class="janbig">JAN ${esc(m.jan)}</div></div>`,
+        <div class="janbig">JAN ${esc(m.jan)} ${infoLink(m.jan)}</div></div>`,
       // OK=記録して次を読む / 取り消し=この記録を取り消して次を読む / 終了=記録してカメラを止める
       buttons: [{ label: 'OK', value: 'ok', cls: 'primary' }, { label: '取り消し', value: 'undo' }, ...(scanning ? [{ label: '終了', value: 'end' }] : [])],
     });
@@ -330,7 +330,7 @@ async function handleJan(jan, fromCam = false) {
         } else {
         const r = await dialog({
           title: '新しい商品',
-          body: `<div class="muted">JAN ${esc(jan)}</div><label>商品名<input data-k="name" placeholder="商品名(空でも可)" autocomplete="off" value="${esc(kx?.name || '')}"></label>` +
+          body: `<div class="muted">JAN ${esc(jan)} ${infoLink(jan)}</div><label>商品名<input data-k="name" placeholder="商品名(空でも可)" autocomplete="off" value="${esc(kx?.name || '')}"></label>` +
             (kx ? `<div class="muted sm">${kx.name ? '商品名は買取Xから取得しました。' : ''}${kx.max_price ? `買取最高 ${yen(kx.max_price)}` : ''}</div>` : ''),
           buttons: [{ label: '登録して入庫', value: 'ok', cls: 'primary' }, { label: 'キャンセル', value: null }],
         });
@@ -405,6 +405,7 @@ function defShopUrl(jan) {
   const [, u] = SHOP_SEARCH.find(([n]) => n === sel) || SHOP_SEARCH[0];
   return u.replace('{JAN}', encodeURIComponent(jan));
 }
+const infoLink = (jan) => `<a class="infoi" href="${esc(defShopUrl(jan))}" target="_blank" rel="noopener" aria-label="買取価格を見る(既定の買取屋)">ⓘ</a>`;
 async function shopSearchDialog(jan) {
   const it = state.items.get(jan);
   const body = `<div class="muted sm">JAN ${esc(jan)} を各店のサイトで検索します(ブラウザで開きます)</div>
@@ -771,7 +772,7 @@ function refreshStock() {
     const chips = lf === 'all'
       ? [...st].filter(([, q2]) => q2 !== 0).map(([l, q2]) => `<span class="chip">${esc(locName(l))} ${q2}</span>`).join('')
       : '';
-    return `<li class="item" data-jan="${esc(it.jan)}"><div class="grow"><div class="nm">${esc(it.name)}</div><div class="muted sm">JAN ${esc(it.jan)} <a class="infoi" href="${esc(defShopUrl(it.jan))}" target="_blank" rel="noopener" aria-label="買取価格を見る(既定の買取屋)">ⓘ</a>${firstIn.has(it.jan) ? ' ・ 入庫 ' + firstIn.get(it.jan) : ''}${it.memo ? ' ・ ' + esc(it.memo) : ''}</div>${chips ? `<div class="chips">${chips}</div>` : ''}</div><div class="qty ${n < 0 ? 'neg' : ''}">${n}</div></li>`;
+    return `<li class="item" data-jan="${esc(it.jan)}"><div class="grow"><div class="nm">${esc(it.name)}</div><div class="muted sm">JAN ${esc(it.jan)} ${infoLink(it.jan)}${firstIn.has(it.jan) ? ' ・ 入庫 ' + firstIn.get(it.jan) : ''}${it.memo ? ' ・ ' + esc(it.memo) : ''}</div>${chips ? `<div class="chips">${chips}</div>` : ''}</div><div class="qty ${n < 0 ? 'neg' : ''}">${n}</div></li>`;
   }).join('') + (rows.length > LIMIT ? `<li class="muted">${LIMIT}件まで表示しています。検索で絞り込んでください</li>` : '')
     || '<li class="muted">該当する商品がありません</li>';
 }
@@ -782,7 +783,7 @@ async function showItem(jan) {
   const hist = state.moves.filter((m) => m.jan === jan).sort((a, b) => b.ts - a.ts).slice(0, 50);
   const body = `<label>商品名<input data-k="name" value="${esc(it.name)}"></label>
     <label>メモ<input data-k="memo" value="${esc(it.memo || '')}"></label>
-    <div class="muted sm">JAN ${esc(jan)}</div>
+    <div class="muted sm">JAN ${esc(jan)} ${infoLink(jan)}</div>
     <div class="chips">${st.map(([l, q]) => `<span class="chip">${esc(locName(l))} ${q}</span>`).join('') || '<span class="muted">在庫なし</span>'}</div>
     <div class="kxline">${kxOn() ? `${it.kx && !it.kx.notFound ? `<span class="sm">${kxSummary(it.kx)}</span> ` : ''}<button type="button" data-act="kx">買取価格一覧</button>` : ''}<button type="button" data-act="shop">店のサイトで検索</button></div>
     <h4>履歴(新しい順・最大50件)</h4>
